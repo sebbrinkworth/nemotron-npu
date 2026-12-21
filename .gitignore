@@ -1,0 +1,10 @@
+target/
+weights/
+.auto/
+*.gguf
+*.bin
+*.safetensors
+*.npy
+*.npz
+__pycache__/
+*.so

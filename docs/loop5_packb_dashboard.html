@@ -1,0 +1,311 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Nemotron Pack B I4 Kernel Polish (Loop 5) — dashboard</title>
+<style>
+  :root {
+    --bg:#0d1117; --panel:#161b22; --panel2:#1c232c; --text:#c9d1d9; --muted:#8b949e;
+    --line:#30363d; --good:#3fb950; --bad:#f85149; --warn:#d29922; --accent:#58a6ff; --purple:#bc8cff;
+  }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--text);
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif; }
+  .page { max-width:1200px; margin:0 auto; padding:24px; }
+  .header { display:flex; justify-content:space-between; align-items:flex-start; gap:16px; margin-bottom:16px; flex-wrap:wrap; }
+  h1 { margin:0; font-size:22px; color:#fff; }
+  .meta { margin-top:5px; color:var(--muted); font-size:13px; }
+  .badge { display:inline-block; padding:2px 8px; border-radius:999px; font-size:11px; font-weight:600; border:1px solid var(--line); }
+  .cards { display:grid; gap:10px; grid-template-columns:repeat(auto-fit,minmax(165px,1fr)); margin-bottom:14px; }
+  .card { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:13px 14px; }
+  .card-label { color:var(--muted); font-size:10px; text-transform:uppercase; letter-spacing:.07em; }
+  .card-value { margin-top:7px; font-size:22px; font-weight:700; color:#fff; word-break:break-word; }
+  .card-sub { margin-top:3px; color:var(--muted); font-size:12px; }
+  .good { color:var(--good); } .bad { color:var(--bad); } .warn { color:var(--warn); } .accent { color:var(--accent); }
+  .panel { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:16px; margin-bottom:14px; }
+  .panel h2 { margin:0 0 10px; font-size:15px; color:#fff; }
+  .sub { color:var(--muted); font-size:12px; margin:-4px 0 10px; }
+  .chart-wrap svg { width:100%; height:auto; display:block; }
+  .legend { display:flex; gap:14px; flex-wrap:wrap; margin-top:8px; font-size:12px; color:var(--muted); }
+  .dot { display:inline-block; width:9px; height:9px; border-radius:50%; margin-right:5px; }
+  table { width:100%; border-collapse:collapse; font-size:13px; }
+  th { text-align:left; color:var(--muted); font-weight:600; font-size:11px; text-transform:uppercase; letter-spacing:.05em;
+    padding:8px 8px; border-bottom:1px solid var(--line); white-space:nowrap; }
+  td { padding:8px 8px; border-bottom:1px solid #21262d; vertical-align:top; }
+  tr:last-child td { border-bottom:none; }
+  .mono { font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; font-size:12px; }
+  .desc { max-width:420px; }
+  .muted { color:var(--muted); }
+  a { color:var(--accent); text-decoration:none; }
+  a:hover { text-decoration:underline; }
+  .empty { color:var(--muted); padding:24px 0; text-align:center; }
+  .pill { display:inline-block; padding:2px 7px; border-radius:6px; font-size:11px; font-weight:600; }
+  .pill.keep { background:rgba(63,185,80,.15); color:var(--good); }
+  .pill.discard { background:rgba(139,148,158,.15); color:var(--muted); }
+  .pill.crash { background:rgba(248,81,73,.15); color:var(--bad); }
+  .pill.checks_failed { background:rgba(210,153,34,.15); color:var(--warn); }
+  .toolbar { display:flex; gap:8px; align-items:center; margin-bottom:10px; flex-wrap:wrap; }
+  .toolbar input { background:var(--bg); border:1px solid var(--line); color:var(--text); border-radius:7px; padding:6px 9px; font-size:13px; min-width:230px; }
+  .overflow { overflow-x:auto; }
+</style>
+</head>
+<body>
+<div class="page">
+  <div class="header">
+    <div>
+      <h1 id="title"></h1>
+      <div class="meta" id="meta"></div>
+    </div>
+    <div class="meta" id="generated"></div>
+  </div>
+  <div class="cards" id="cards"></div>
+  <div class="panel">
+    <h2 id="chartTitle">Hillclimbing curve</h2>
+    <div class="sub" id="chartSub"></div>
+    <div class="chart-wrap" id="chart"></div>
+    <div class="legend" id="legend"></div>
+  </div>
+  <div class="panel" id="paretoPanel" style="display:none">
+    <h2>Pareto frontier</h2>
+    <div class="sub" id="paretoSub"></div>
+    <div class="chart-wrap" id="paretoChart"></div>
+  </div>
+  <div class="panel">
+    <h2>Runs</h2>
+    <div class="toolbar">
+      <input id="filter" placeholder="Filter runs by description, status, metric..." />
+      <span class="muted" id="runCount"></span>
+    </div>
+    <div class="overflow"><table>
+      <thead><tr>
+        <th>#</th><th>Status</th><th id="metricHead">Metric</th><th>Metrics</th><th>Commit</th><th>Time</th><th>Description</th>
+      </tr></thead>
+      <tbody id="rows"></tbody>
+    </table></div>
+  </div>
+</div>
+<script>
+const DATA = {"config":{"name":"Nemotron Pack B I4 Kernel Polish (Loop 5)","metricName":"decode_tok_s","metricUnit":"tok/s","direction":"higher","objectives":[],"selectionStrategy":"geomean","minDeltaPercent":0.0,"maxRegressionPercent":null,"secondaryMetrics":["eff_bw_gbs","host_cpu_cores","cos_sim","peak_rss_mb","swap_bytes"],"constraints":["cos_sim >= 0.970","top1_match >= 1","decode_tok_s >= 25.0","prefill_tok_s >= 190.0","peak_rss_mb <= 21000","swap_bytes == 0"],"maxIterations":null,"experimentTimeoutSeconds":600,"checksTimeoutSeconds":300,"maxLogOutputChars":16000,"npuLock":"/tmp/nemotron-npu.lock","containment":{"enabled":true,"profile":"ram16g","memoryHigh":"20G","memoryMax":"23G","memorySwapMax":"0","ioWeight":20,"cpuWeight":null,"extraProperties":[]}},"runs":[{"run":1,"commit":"8f0e363","metric":32.108637,"metricName":"decode_tok_s","metricUnit":"tok/s","direction":"higher","metrics":{"mamba_npu_us":10304.067812,"mamba_cpu_us":1264.056531,"moe_route_us":371.489969,"moe_npu_us":13753.223094,"moe_cpu_us":697.601594,"attn_npu_us":2356.158094,"attn_cpu_us":190.896438,"lm_head_us":2132.370219,"total_us":30981.548625,"decode_tok_s":32.108637,"prefill_tok_s":194.224625,"cos_sim":0.971183116,"top1_match":1.0,"peak_rss_mb":593.77,"swap_bytes":0.0},"status":"keep","description":"Pack B I4 plan baseline: rebalanced shared chunks depth4 up240/dn320; dense/mamba 4-tile depth3; lm_head 3-seg depth4","timestamp":1797799568010,"segment":0,"confidence":null,"asi":{"hypothesis":"Rebalanced I4 shared chunks reduce chunk count vs narrow INT8-era layout; establish baseline for Pack B polish","checks_exit":0},"timing":{"runSeconds":24.837,"checksSeconds":7.798,"spans":[{"name":"checks","startedAt":1797799560205,"endedAt":1797799568003,"source":"automatic"},{"name":"experiment","startedAt":1797799535368,"endedAt":1797799560205,"source":"automatic"}]},"logPath":".auto/attempts/run-001.log","outputTail":"   Compiling nemotron-npu v0.1.0 (./engine)\n    Finished `release` profile [optimized] target(s) in 9.88s\nTOKENIZER vocab=131072 merges=269443 added=1000\nMODEL loaded in 10.37s peak_rss_mb=536.5 rss_now_mb=442.7 swap_bytes=0\nSTAGE[decode] mamba_npu_us=10304.07 mamba_cpu_us=1264.06 moe_route_us=371.49 moe_npu_us=13753.22 moe_cpu_us=697.60 attn_npu_us=2356.16 attn_cpu_us=190.90 lm_head_us=2132.37 total_us=30981.55\nMETRIC mamba_npu_us=10304.067812\nMETRIC mamba_cpu_us=1264.056531\nMETRIC moe_route_us=371.489969\nMETRIC moe_npu_us=13753.223094\nMETRIC moe_cpu_us=697.601594\nMETRIC attn_npu_us=2356.158094\nMETRIC attn_cpu_us=190.896438\nMETRIC lm_head_us=2132.370219\nMETRIC total_us=30981.548625\nSTAGE[prefill] mamba_npu_us=232956.93 mamba_cpu_us=204973.42 moe_route_us=41827.64 moe_npu_us=663997.79 moe_cpu_us=52812.49 attn_npu_us=39118.82 attn_cpu_us=35453.48 lm_head_us=2186.39 total_us=1317934.96\nMETRIC decode_tok_s=32.108637\nMETRIC prefill_tok_s=194.224625\nMETRIC cos_sim=0.971183116\nMETRIC top1_match=1\nMETRIC peak_rss_mb=593.770\nMETRIC swap_bytes=0\nE2E PASS cos_sim=0.971183116 top1=6993 decode_tok_s=32.11 prefill_tok_s=194.22 peak_rss_mb=593.8 swap_bytes=0\n   Compiling nemotron-npu v0.1.0 (./engine)\n    Finished `release` profile [optimized] target(s) in 7.57s\n     Running unittests src/lib.rs (engine/target/release/build/nemotron-npu/cf59b22012b640bd/out/nemotron_npu-cf59b22012b640bd)\n\nrunning 42 tests\ntest cpu_ops::tests::exp8_accuracy ... ok\ntest cpu_ops::tests::f16_roundtrip_and_norm ... ok\ntest cpu_ops::tests::h64_dot_invariance_and_roundtrip ... ok\ntest cpu_ops::tests::sampler_greedy_and_topk ... ok\ntest dpu::tests::fp16_roundtrip ... ok\ntest dpu::tests::matmul_fields ... ok\ntest dpu::tests::struct_sizes_and_offsets ... ok\ntest cpu_ops::tests::moe_route_simple_and_combine ... ok\ntest elf_writer::tests::writer_emit_and_section_table ... ok\ntest cpu_ops::tests::mamba_step_smoke ... ok\ntest cpu_ops::tests::attention_tiled_prefill_matches_step ... ok\ntest kg::tests::nibble_order_and_roundtrip ... ok\ntest fw::tests::fw_struct_sizes ... ok\ntest kg::tests::strides_and_codes ... ok\ntest kg::tests::table_entry_bias_predivided ... ok\ntest hud::tests::demo_snapshot_is_valid_for_snapshot_cli ... ok\ntest hud::tests::hud_snapshot_renders_all_sections ... ok\ntest server::tests::sse_chunks_and_tool_call_format ... ok\ntest server::tests::nonstream_tool_response_format ... ok\ntest server::tests::stop_sequence_channel_holds_back_partial_match ... ok\ntest spec::tests::greedy_accept_prefix ... ok\ntest spec::tests::matcher_finds_longest_suffix_continuation ... ok\ntest server::tests::metrics_snapshot_json_roundtrip ... ok\ntest cpu_ops::tests::attention_step_and_chunk_equiv ... ok\ntest nnpu_format::tests::descriptors_and_header_roundtrip ... ok\ntest spec::tests::matcher_respects_max_draft_and_available ... ok\ntest spec::tests::residual_sampling_distribution_sums_properly ... ok\ntest spec::tests::matcher_incremental_matches_rebuild ... ok\ntest cpu_ops::tests::router_batch_matches_single ... ok\ntest state::tests::state_resize_preserves_prefix ... ok\ntest stream::tests::plans_fit_128_variants ... ok\ntest stream::tests::dynamic_blob_has_unpatched_weight_descs ... ok\ntest stream::tests::plans_fit_cmx_for_nemotron_shapes ... ok\ntest uapi::tests::abi_sizes ... ok\ntest uapi::tests::ioctl_encoding ... ok\ntest stream::tests::resident_blob_builds_and_embeds_tables ... ok\ntest cpu_ops::tests::mamba_chunk_matches_steps ... ok\ntest stream::tests::nemotron_engine_mixed_hetero_and_m16_plans_build ... ok\ntest cpu_ops::tests::packed_gqa_matches_small_direct ... ok\ntest state::tests::opencode_title_gen_never_evicts_pinned_long_context ... ok\ntest state::tests::prefix_cache_pins_largest_and_resumes_checkpoints ... ok\ntest state::tests::checkpoint_resume_restores_mamba_only_and_logits ... ok\n\ntest result: ok. 42 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.10s\n\n     Running unittests src/bin/nemotron_npu.rs (engine/target/release/build/nemotron-npu/abfd35dd634424cf/out/nemotron_npu-abfd35dd634424cf)\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\n     Running unittests src/bin/nemotron_server.rs (engine/target/release/build/nemotron-npu/913839037edad47e/out/nemotron_server-913839037edad47e)\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\n     Running unittests src/bin/npu_bench.rs (engine/target/release/build/nemotron-npu/eea9ded834d605e3/out/npu_bench-eea9ded834d605e3)\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\n     Running unittests src/bin/npu_top.rs (engine/target/release/build/nemotron-npu/24f5be563f7ce0b5/out/npu_top-24f5be563f7ce0b5)\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\n     Running unittests src/bin/repack_nemotron_npu.rs (engine/target/release/build/nemotron-npu/efdd6e53d82dbdfe/out/repack_nemotron_npu-efdd6e53d82dbdfe)\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\n     Running unittests src/bin/test_tok_chat.rs (engine/target/release/build/nemotron-npu/ec77ef4d4da5b789/out/test_tok_chat-ec77ef4d4da5b789)\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\n   Doc-tests nemotron_npu\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\n","outputTruncated":false,"git":{"committed":false,"sha":"8f0e363","message":"nothing to commit (code tree clean)"},"reason":"baseline"},{"run":2,"commit":"684cd4b","metric":32.47168,"metricName":"decode_tok_s","metricUnit":"tok/s","direction":"higher","metrics":{"mamba_npu_us":10249.810438,"mamba_cpu_us":1047.714813,"moe_route_us":361.475687,"moe_npu_us":13680.740969,"moe_cpu_us":574.281125,"attn_npu_us":2377.330813,"attn_cpu_us":167.550875,"lm_head_us":2305.918375,"total_us":30615.821188,"decode_tok_s":32.47168,"prefill_tok_s":198.447303,"cos_sim":0.971183116,"top1_match":1.0,"peak_rss_mb":594.246,"swap_bytes":0.0},"status":"keep","description":"MoE depth3 wider chunks (up320/dn448) for I4 fused up/down","timestamp":1797799601241,"segment":0,"confidence":null,"asi":{"hypothesis":"With all 7 MoE segments now INT4, ping-pong depth3 allows 320/448-row chunks within CMX and reduces per-chunk barriers","checks_exit":0},"timing":{"runSeconds":25.08,"checksSeconds":8.072,"spans":[{"name":"checks","startedAt":1797799593154,"endedAt":1797799601225,"source":"automatic"},{"name":"experiment","startedAt":1797799568075,"endedAt":1797799593154,"source":"automatic"}]},"logPath":".auto/attempts/run-002.log","outputTail":"   Compiling nemotron-npu v0.1.0 (./engine)\n    Finished `release` profile [optimized] target(s) in 10.32s\nTOKENIZER vocab=131072 merges=269443 added=1000\nMODEL loaded in 10.29s peak_rss_mb=557.7 rss_now_mb=442.7 swap_bytes=0\nSTAGE[decode] mamba_npu_us=10249.81 mamba_cpu_us=1047.71 moe_route_us=361.48 moe_npu_us=13680.74 moe_cpu_us=574.28 attn_npu_us=2377.33 attn_cpu_us=167.55 lm_head_us=2305.92 total_us=30615.82\nMETRIC mamba_npu_us=10249.810438\nMETRIC mamba_cpu_us=1047.714813\nMETRIC moe_route_us=361.475687\nMETRIC moe_npu_us=13680.740969\nMETRIC moe_cpu_us=574.281125\nMETRIC attn_npu_us=2377.330813\nMETRIC attn_cpu_us=167.550875\nMETRIC lm_head_us=2305.918375\nMETRIC total_us=30615.821188\nSTAGE[prefill] mamba_npu_us=231532.20 mamba_cpu_us=190570.11 moe_route_us=36088.50 moe_npu_us=657992.22 moe_cpu_us=52264.57 attn_npu_us=39006.45 attn_cpu_us=37808.43 lm_head_us=2292.09 total_us=1289964.85\nMETRIC decode_tok_s=32.471680\nMETRIC prefill_tok_s=198.447303\nMETRIC cos_sim=0.971183116\nMETRIC top1_match=1\nMETRIC peak_rss_mb=594.246\nMETRIC swap_bytes=0\nE2E PASS cos_sim=0.971183116 top1=6993 decode_tok_s=32.47 prefill_tok_s=198.45 peak_rss_mb=594.2 swap_bytes=0\n   Compiling nemotron-npu v0.1.0 (./engine)\n    Finished `release` profile [optimized] target(s) in 7.83s\n     Running unittests src/lib.rs (engine/target/release/build/nemotron-npu/cf59b22012b640bd/out/nemotron_npu-cf59b22012b640bd)\n\nrunning 42 tests\ntest cpu_ops::tests::h64_dot_invariance_and_roundtrip ... ok\ntest cpu_ops::tests::exp8_accuracy ... ok\ntest cpu_ops::tests::f16_roundtrip_and_norm ... ok\ntest cpu_ops::tests::attention_tiled_prefill_matches_step ... ok\ntest cpu_ops::tests::sampler_greedy_and_topk ... ok\ntest dpu::tests::fp16_roundtrip ... ok\ntest dpu::tests::matmul_fields ... ok\ntest dpu::tests::struct_sizes_and_offsets ... ok\ntest fw::tests::fw_struct_sizes ... ok\ntest elf_writer::tests::writer_emit_and_section_table ... ok\ntest hud::tests::demo_snapshot_is_valid_for_snapshot_cli ... ok\ntest hud::tests::hud_snapshot_renders_all_sections ... ok\ntest kg::tests::nibble_order_and_roundtrip ... ok\ntest kg::tests::strides_and_codes ... ok\ntest kg::tests::table_entry_bias_predivided ... ok\ntest server::tests::metrics_snapshot_json_roundtrip ... ok\ntest server::tests::nonstream_tool_response_format ... ok\ntest server::tests::sse_chunks_and_tool_call_format ... ok\ntest nnpu_format::tests::descriptors_and_header_roundtrip ... ok\ntest cpu_ops::tests::mamba_step_smoke ... ok\ntest server::tests::stop_sequence_channel_holds_back_partial_match ... ok\ntest spec::tests::greedy_accept_prefix ... ok\ntest cpu_ops::tests::moe_route_simple_and_combine ... ok\ntest spec::tests::matcher_respects_max_draft_and_available ... ok\ntest spec::tests::residual_sampling_distribution_sums_properly ... ok\ntest spec::tests::matcher_incremental_matches_rebuild ... ok\ntest cpu_ops::tests::attention_step_and_chunk_equiv ... ok\ntest spec::tests::matcher_finds_longest_suffix_continuation ... ok\ntest stream::tests::dynamic_blob_has_unpatched_weight_descs ... ok\ntest state::tests::state_resize_preserves_prefix ... ok\ntest stream::tests::plans_fit_128_variants ... ok\ntest stream::tests::plans_fit_cmx_for_nemotron_shapes ... ok\ntest stream::tests::resident_blob_builds_and_embeds_tables ... ok\ntest stream::tests::nemotron_engine_mixed_hetero_and_m16_plans_build ... ok\ntest uapi::tests::abi_sizes ... ok\ntest uapi::tests::ioctl_encoding ... ok\ntest cpu_ops::tests::router_batch_matches_single ... ok\ntest cpu_ops::tests::mamba_chunk_matches_steps ... ok\ntest cpu_ops::tests::packed_gqa_matches_small_direct ... ok\ntest state::tests::opencode_title_gen_never_evicts_pinned_long_context ... ok\ntest state::tests::prefix_cache_pins_largest_and_resumes_checkpoints ... ok\ntest state::tests::checkpoint_resume_restores_mamba_only_and_logits ... ok\n\ntest result: ok. 42 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.10s\n\n     Running unittests src/bin/nemotron_npu.rs (engine/target/release/build/nemotron-npu/abfd35dd634424cf/out/nemotron_npu-abfd35dd634424cf)\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\n     Running unittests src/bin/nemotron_server.rs (engine/target/release/build/nemotron-npu/913839037edad47e/out/nemotron_server-913839037edad47e)\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\n     Running unittests src/bin/npu_bench.rs (engine/target/release/build/nemotron-npu/eea9ded834d605e3/out/npu_bench-eea9ded834d605e3)\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\n     Running unittests src/bin/npu_top.rs (engine/target/release/build/nemotron-npu/24f5be563f7ce0b5/out/npu_top-24f5be563f7ce0b5)\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\n     Running unittests src/bin/repack_nemotron_npu.rs (engine/target/release/build/nemotron-npu/efdd6e53d82dbdfe/out/repack_nemotron_npu-efdd6e53d82dbdfe)\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\n     Running unittests src/bin/test_tok_chat.rs (engine/target/release/build/nemotron-npu/ec77ef4d4da5b789/out/test_tok_chat-ec77ef4d4da5b789)\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\n   Doc-tests nemotron_npu\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\n","outputTruncated":false,"git":{"committed":true,"sha":"684cd4b","message":"committed"},"reason":"decode_tok_s +1.13% vs best #1"},{"run":3,"commit":"684cd4b","metric":32.029007,"metricName":"decode_tok_s","metricUnit":"tok/s","direction":"higher","metrics":{"mamba_npu_us":10511.900844,"mamba_cpu_us":1031.012219,"moe_route_us":354.973938,"moe_npu_us":13864.412,"moe_cpu_us":568.774625,"attn_npu_us":2436.701312,"attn_cpu_us":172.125375,"lm_head_us":2227.082188,"total_us":31040.892281,"decode_tok_s":32.029007,"prefill_tok_s":196.094223,"cos_sim":0.971183116,"top1_match":1.0,"peak_rss_mb":594.199,"swap_bytes":0.0},"status":"discard","description":"Dense 6-tile + Mamba-I4 6-tile at depth3","timestamp":1797799632733,"segment":0,"confidence":4.56,"asi":{"hypothesis":"More N-split tiles (6 vs 4) may improve DDR DMA overlap on I4 blobs","rollback_reason":"decode_tok_s 32.029 did not beat best 32.4717 #2 (-1.36%)","discard_reason":"decode_tok_s 32.029 did not beat best 32.4717 #2 (-1.36%)","checks_exit":0},"timing":{"runSeconds":23.636,"checksSeconds":7.776,"spans":[{"name":"checks","startedAt":1797799624937,"endedAt":1797799632713,"source":"automatic"},{"name":"experiment","startedAt":1797799601302,"endedAt":1797799624937,"source":"automatic"}]},"logPath":".auto/attempts/run-003.log","outputTail":"   Compiling nemotron-npu v0.1.0 (./engine)\n    Finished `release` profile [optimized] target(s) in 9.93s\nTOKENIZER vocab=131072 merges=269443 added=1000\nMODEL loaded in 9.31s peak_rss_mb=553.0 rss_now_mb=442.8 swap_bytes=0\nSTAGE[decode] mamba_npu_us=10511.90 mamba_cpu_us=1031.01 moe_route_us=354.97 moe_npu_us=13864.41 moe_cpu_us=568.77 attn_npu_us=2436.70 attn_cpu_us=172.13 lm_head_us=2227.08 total_us=31040.89\nMETRIC mamba_npu_us=10511.900844\nMETRIC mamba_cpu_us=1031.012219\nMETRIC moe_route_us=354.973938\nMETRIC moe_npu_us=13864.412000\nMETRIC moe_cpu_us=568.774625\nMETRIC attn_npu_us=2436.701312\nMETRIC attn_cpu_us=172.125375\nMETRIC lm_head_us=2227.082188\nMETRIC total_us=31040.892281\nSTAGE[prefill] mamba_npu_us=230747.21 mamba_cpu_us=197521.11 moe_route_us=46537.77 moe_npu_us=660404.00 moe_cpu_us=53039.97 attn_npu_us=39002.92 attn_cpu_us=33892.54 lm_head_us=2115.17 total_us=1305441.82\nMETRIC decode_tok_s=32.029007\nMETRIC prefill_tok_s=196.094223\nMETRIC cos_sim=0.971183116\nMETRIC top1_match=1\nMETRIC peak_rss_mb=594.199\nMETRIC swap_bytes=0\nE2E PASS cos_sim=0.971183116 top1=6993 decode_tok_s=32.03 prefill_tok_s=196.09 peak_rss_mb=594.2 swap_bytes=0\n   Compiling nemotron-npu v0.1.0 (./engine)\n    Finished `release` profile [optimized] target(s) in 7.53s\n     Running unittests src/lib.rs (engine/target/release/build/nemotron-npu/cf59b22012b640bd/out/nemotron_npu-cf59b22012b640bd)\n\nrunning 42 tests\ntest cpu_ops::tests::exp8_accuracy ... ok\ntest cpu_ops::tests::f16_roundtrip_and_norm ... ok\ntest cpu_ops::tests::h64_dot_invariance_and_roundtrip ... ok\ntest cpu_ops::tests::sampler_greedy_and_topk ... ok\ntest dpu::tests::fp16_roundtrip ... ok\ntest dpu::tests::matmul_fields ... ok\ntest cpu_ops::tests::moe_route_simple_and_combine ... ok\ntest dpu::tests::struct_sizes_and_offsets ... ok\ntest cpu_ops::tests::attention_tiled_prefill_matches_step ... ok\ntest cpu_ops::tests::mamba_step_smoke ... ok\ntest elf_writer::tests::writer_emit_and_section_table ... ok\ntest fw::tests::fw_struct_sizes ... ok\ntest hud::tests::demo_snapshot_is_valid_for_snapshot_cli ... ok\ntest kg::tests::strides_and_codes ... ok\ntest kg::tests::table_entry_bias_predivided ... ok\ntest server::tests::metrics_snapshot_json_roundtrip ... ok\ntest nnpu_format::tests::descriptors_and_header_roundtrip ... ok\ntest server::tests::nonstream_tool_response_format ... ok\ntest kg::tests::nibble_order_and_roundtrip ... ok\ntest server::tests::sse_chunks_and_tool_call_format ... ok\ntest spec::tests::greedy_accept_prefix ... ok\ntest server::tests::stop_sequence_channel_holds_back_partial_match ... ok\ntest hud::tests::hud_snapshot_renders_all_sections ... ok\ntest cpu_ops::tests::attention_step_and_chunk_equiv ... ok\ntest spec::tests::matcher_respects_max_draft_and_available ... ok\ntest spec::tests::residual_sampling_distribution_sums_properly ... ok\ntest spec::tests::matcher_finds_longest_suffix_continuation ... ok\ntest state::tests::state_resize_preserves_prefix ... ok\ntest spec::tests::matcher_incremental_matches_rebuild ... ok\ntest stream::tests::dynamic_blob_has_unpatched_weight_descs ... ok\ntest stream::tests::plans_fit_128_variants ... ok\ntest stream::tests::nemotron_engine_mixed_hetero_and_m16_plans_build ... ok\ntest stream::tests::plans_fit_cmx_for_nemotron_shapes ... ok\ntest cpu_ops::tests::router_batch_matches_single ... ok\ntest uapi::tests::abi_sizes ... ok\ntest uapi::tests::ioctl_encoding ... ok\ntest stream::tests::resident_blob_builds_and_embeds_tables ... ok\ntest cpu_ops::tests::mamba_chunk_matches_steps ... ok\ntest cpu_ops::tests::packed_gqa_matches_small_direct ... ok\ntest state::tests::opencode_title_gen_never_evicts_pinned_long_context ... ok\ntest state::tests::prefix_cache_pins_largest_and_resumes_checkpoints ... ok\ntest state::tests::checkpoint_resume_restores_mamba_only_and_logits ... ok\n\ntest result: ok. 42 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.10s\n\n     Running unittests src/bin/nemotron_npu.rs (engine/target/release/build/nemotron-npu/abfd35dd634424cf/out/nemotron_npu-abfd35dd634424cf)\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\n     Running unittests src/bin/nemotron_server.rs (engine/target/release/build/nemotron-npu/913839037edad47e/out/nemotron_server-913839037edad47e)\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\n     Running unittests src/bin/npu_bench.rs (engine/target/release/build/nemotron-npu/eea9ded834d605e3/out/npu_bench-eea9ded834d605e3)\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\n     Running unittests src/bin/npu_top.rs (engine/target/release/build/nemotron-npu/24f5be563f7ce0b5/out/npu_top-24f5be563f7ce0b5)\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\n     Running unittests src/bin/repack_nemotron_npu.rs (engine/target/release/build/nemotron-npu/efdd6e53d82dbdfe/out/repack_nemotron_npu-efdd6e53d82dbdfe)\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\n     Running unittests src/bin/test_tok_chat.rs (engine/target/release/build/nemotron-npu/ec77ef4d4da5b789/out/test_tok_chat-ec77ef4d4da5b789)\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\n   Doc-tests nemotron_npu\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\n","outputTruncated":false,"git":{"patch":".auto/attempts/run-003.patch","attemptRef":"refs/autoresearch/attempts/3","sha":"43ef55d","reverted":true,"error":""},"patch":".auto/attempts/run-003.patch","reason":"decode_tok_s 32.029 did not beat best 32.4717 #2 (-1.36%)"},{"run":4,"commit":"684cd4b","metric":32.062833,"metricName":"decode_tok_s","metricUnit":"tok/s","direction":"higher","metrics":{"mamba_npu_us":10341.040094,"mamba_cpu_us":1088.921031,"moe_route_us":362.186188,"moe_npu_us":13952.10825,"moe_cpu_us":581.434437,"attn_npu_us":2376.771344,"attn_cpu_us":164.26625,"lm_head_us":2274.670219,"total_us":31010.312281,"decode_tok_s":32.062833,"prefill_tok_s":196.639867,"cos_sim":0.971183116,"top1_match":1.0,"peak_rss_mb":593.883,"swap_bytes":0.0},"status":"discard","description":"lm_head I4 3-seg 6-tile depth3","timestamp":1797799665469,"segment":0,"confidence":9.12,"asi":{"hypothesis":"Shallower ping-pong depth reduces CMX pressure and maybe startup per segment for 177MB I4 lm_head","rollback_reason":"decode_tok_s 32.0628 did not beat best 32.4717 #2 (-1.26%)","discard_reason":"decode_tok_s 32.0628 did not beat best 32.4717 #2 (-1.26%)","checks_exit":0},"timing":{"runSeconds":24.319,"checksSeconds":8.31,"spans":[{"name":"checks","startedAt":1797799657136,"endedAt":1797799665445,"source":"automatic"},{"name":"experiment","startedAt":1797799632816,"endedAt":1797799657135,"source":"automatic"}]},"logPath":".auto/attempts/run-004.log","outputTail":"   Compiling nemotron-npu v0.1.0 (./engine)\n    Finished `release` profile [optimized] target(s) in 9.70s\nTOKENIZER vocab=131072 merges=269443 added=1000\nMODEL loaded in 10.15s peak_rss_mb=563.6 rss_now_mb=442.8 swap_bytes=0\nSTAGE[decode] mamba_npu_us=10341.04 mamba_cpu_us=1088.92 moe_route_us=362.19 moe_npu_us=13952.11 moe_cpu_us=581.43 attn_npu_us=2376.77 attn_cpu_us=164.27 lm_head_us=2274.67 total_us=31010.31\nMETRIC mamba_npu_us=10341.040094\nMETRIC mamba_cpu_us=1088.921031\nMETRIC moe_route_us=362.186188\nMETRIC moe_npu_us=13952.108250\nMETRIC moe_cpu_us=581.434437\nMETRIC attn_npu_us=2376.771344\nMETRIC attn_cpu_us=164.266250\nMETRIC lm_head_us=2274.670219\nMETRIC total_us=31010.312281\nSTAGE[prefill] mamba_npu_us=232474.02 mamba_cpu_us=180621.49 moe_route_us=40769.25 moe_npu_us=674776.00 moe_cpu_us=52362.21 attn_npu_us=39045.30 attn_cpu_us=36162.64 lm_head_us=2235.03 total_us=1301819.02\nMETRIC decode_tok_s=32.062833\nMETRIC prefill_tok_s=196.639867\nMETRIC cos_sim=0.971183116\nMETRIC top1_match=1\nMETRIC peak_rss_mb=593.883\nMETRIC swap_bytes=0\nE2E PASS cos_sim=0.971183116 top1=6993 decode_tok_s=32.06 prefill_tok_s=196.64 peak_rss_mb=593.9 swap_bytes=0\n   Compiling nemotron-npu v0.1.0 (./engine)\n    Finished `release` profile [optimized] target(s) in 8.04s\n     Running unittests src/lib.rs (engine/target/release/build/nemotron-npu/cf59b22012b640bd/out/nemotron_npu-cf59b22012b640bd)\n\nrunning 42 tests\ntest cpu_ops::tests::exp8_accuracy ... ok\ntest cpu_ops::tests::f16_roundtrip_and_norm ... ok\ntest cpu_ops::tests::h64_dot_invariance_and_roundtrip ... ok\ntest cpu_ops::tests::sampler_greedy_and_topk ... ok\ntest dpu::tests::fp16_roundtrip ... ok\ntest dpu::tests::matmul_fields ... ok\ntest dpu::tests::struct_sizes_and_offsets ... ok\ntest elf_writer::tests::writer_emit_and_section_table ... ok\ntest fw::tests::fw_struct_sizes ... ok\ntest hud::tests::demo_snapshot_is_valid_for_snapshot_cli ... ok\ntest hud::tests::hud_snapshot_renders_all_sections ... ok\ntest kg::tests::nibble_order_and_roundtrip ... ok\ntest kg::tests::strides_and_codes ... ok\ntest kg::tests::table_entry_bias_predivided ... ok\ntest nnpu_format::tests::descriptors_and_header_roundtrip ... ok\ntest server::tests::metrics_snapshot_json_roundtrip ... ok\ntest cpu_ops::tests::mamba_step_smoke ... ok\ntest server::tests::nonstream_tool_response_format ... ok\ntest server::tests::sse_chunks_and_tool_call_format ... ok\ntest server::tests::stop_sequence_channel_holds_back_partial_match ... ok\ntest spec::tests::greedy_accept_prefix ... ok\ntest cpu_ops::tests::moe_route_simple_and_combine ... ok\ntest spec::tests::matcher_respects_max_draft_and_available ... ok\ntest spec::tests::matcher_finds_longest_suffix_continuation ... ok\ntest cpu_ops::tests::attention_tiled_prefill_matches_step ... ok\ntest spec::tests::residual_sampling_distribution_sums_properly ... ok\ntest spec::tests::matcher_incremental_matches_rebuild ... ok\ntest cpu_ops::tests::attention_step_and_chunk_equiv ... ok\ntest cpu_ops::tests::router_batch_matches_single ... ok\ntest stream::tests::dynamic_blob_has_unpatched_weight_descs ... ok\ntest stream::tests::plans_fit_128_variants ... ok\ntest state::tests::state_resize_preserves_prefix ... ok\ntest stream::tests::plans_fit_cmx_for_nemotron_shapes ... ok\ntest uapi::tests::abi_sizes ... ok\ntest uapi::tests::ioctl_encoding ... ok\ntest stream::tests::resident_blob_builds_and_embeds_tables ... ok\ntest cpu_ops::tests::mamba_chunk_matches_steps ... ok\ntest stream::tests::nemotron_engine_mixed_hetero_and_m16_plans_build ... ok\ntest cpu_ops::tests::packed_gqa_matches_small_direct ... ok\ntest state::tests::opencode_title_gen_never_evicts_pinned_long_context ... ok\ntest state::tests::prefix_cache_pins_largest_and_resumes_checkpoints ... ok\ntest state::tests::checkpoint_resume_restores_mamba_only_and_logits ... ok\n\ntest result: ok. 42 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.10s\n\n     Running unittests src/bin/nemotron_npu.rs (engine/target/release/build/nemotron-npu/abfd35dd634424cf/out/nemotron_npu-abfd35dd634424cf)\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\n     Running unittests src/bin/nemotron_server.rs (engine/target/release/build/nemotron-npu/913839037edad47e/out/nemotron_server-913839037edad47e)\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\n     Running unittests src/bin/npu_bench.rs (engine/target/release/build/nemotron-npu/eea9ded834d605e3/out/npu_bench-eea9ded834d605e3)\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\n     Running unittests src/bin/npu_top.rs (engine/target/release/build/nemotron-npu/24f5be563f7ce0b5/out/npu_top-24f5be563f7ce0b5)\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\n     Running unittests src/bin/repack_nemotron_npu.rs (engine/target/release/build/nemotron-npu/efdd6e53d82dbdfe/out/repack_nemotron_npu-efdd6e53d82dbdfe)\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\n     Running unittests src/bin/test_tok_chat.rs (engine/target/release/build/nemotron-npu/ec77ef4d4da5b789/out/test_tok_chat-ec77ef4d4da5b789)\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\n   Doc-tests nemotron_npu\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\n","outputTruncated":false,"git":{"patch":".auto/attempts/run-004.patch","attemptRef":"refs/autoresearch/attempts/4","sha":"b74d9d3","reverted":true,"error":""},"patch":".auto/attempts/run-004.patch","reason":"decode_tok_s 32.0628 did not beat best 32.4717 #2 (-1.26%)"},{"run":5,"commit":"684cd4b","metric":32.11779,"metricName":"decode_tok_s","metricUnit":"tok/s","direction":"higher","metrics":{"mamba_npu_us":10396.298563,"mamba_cpu_us":1049.904531,"moe_route_us":348.5345,"moe_npu_us":13940.443469,"moe_cpu_us":565.479063,"attn_npu_us":2385.547938,"attn_cpu_us":165.505875,"lm_head_us":2228.298719,"total_us":30953.740063,"decode_tok_s":32.11779,"prefill_tok_s":194.362651,"cos_sim":0.971183116,"top1_match":1.0,"peak_rss_mb":594.273,"swap_bytes":0.0},"status":"discard","description":"Mamba-I4 4-tile depth4","timestamp":1797799698341,"segment":0,"confidence":7.93,"asi":{"hypothesis":"Deeper ping-pong on mamba_in I4 might hide weight fetch latency","rollback_reason":"decode_tok_s 32.1178 did not beat best 32.4717 #2 (-1.09%)","discard_reason":"decode_tok_s 32.1178 did not beat best 32.4717 #2 (-1.09%)","checks_exit":0},"timing":{"runSeconds":24.893,"checksSeconds":7.901,"spans":[{"name":"checks","startedAt":1797799690419,"endedAt":1797799698319,"source":"automatic"},{"name":"experiment","startedAt":1797799665526,"endedAt":1797799690418,"source":"automatic"}]},"logPath":".auto/attempts/run-005.log","outputTail":"   Compiling nemotron-npu v0.1.0 (./engine)\n    Finished `release` profile [optimized] target(s) in 9.82s\nTOKENIZER vocab=131072 merges=269443 added=1000\nMODEL loaded in 10.66s peak_rss_mb=557.8 rss_now_mb=442.9 swap_bytes=0\nSTAGE[decode] mamba_npu_us=10396.30 mamba_cpu_us=1049.90 moe_route_us=348.53 moe_npu_us=13940.44 moe_cpu_us=565.48 attn_npu_us=2385.55 attn_cpu_us=165.51 lm_head_us=2228.30 total_us=30953.74\nMETRIC mamba_npu_us=10396.298563\nMETRIC mamba_cpu_us=1049.904531\nMETRIC moe_route_us=348.534500\nMETRIC moe_npu_us=13940.443469\nMETRIC moe_cpu_us=565.479063\nMETRIC attn_npu_us=2385.547938\nMETRIC attn_cpu_us=165.505875\nMETRIC lm_head_us=2228.298719\nMETRIC total_us=30953.740063\nSTAGE[prefill] mamba_npu_us=233689.93 mamba_cpu_us=200906.38 moe_route_us=44472.63 moe_npu_us=661943.40 moe_cpu_us=52629.22 attn_npu_us=39025.97 attn_cpu_us=36851.02 lm_head_us=2136.23 total_us=1317071.35\nMETRIC decode_tok_s=32.117790\nMETRIC prefill_tok_s=194.362651\nMETRIC cos_sim=0.971183116\nMETRIC top1_match=1\nMETRIC peak_rss_mb=594.273\nMETRIC swap_bytes=0\nE2E PASS cos_sim=0.971183116 top1=6993 decode_tok_s=32.12 prefill_tok_s=194.36 peak_rss_mb=594.3 swap_bytes=0\n   Compiling nemotron-npu v0.1.0 (./engine)\n    Finished `release` profile [optimized] target(s) in 7.65s\n     Running unittests src/lib.rs (engine/target/release/build/nemotron-npu/cf59b22012b640bd/out/nemotron_npu-cf59b22012b640bd)\n\nrunning 42 tests\ntest cpu_ops::tests::exp8_accuracy ... ok\ntest cpu_ops::tests::f16_roundtrip_and_norm ... ok\ntest cpu_ops::tests::h64_dot_invariance_and_roundtrip ... ok\ntest cpu_ops::tests::sampler_greedy_and_topk ... ok\ntest cpu_ops::tests::mamba_step_smoke ... ok\ntest dpu::tests::fp16_roundtrip ... ok\ntest dpu::tests::matmul_fields ... ok\ntest dpu::tests::struct_sizes_and_offsets ... ok\ntest fw::tests::fw_struct_sizes ... ok\ntest elf_writer::tests::writer_emit_and_section_table ... ok\ntest cpu_ops::tests::moe_route_simple_and_combine ... ok\ntest kg::tests::nibble_order_and_roundtrip ... ok\ntest cpu_ops::tests::attention_tiled_prefill_matches_step ... ok\ntest hud::tests::hud_snapshot_renders_all_sections ... ok\ntest hud::tests::demo_snapshot_is_valid_for_snapshot_cli ... ok\ntest kg::tests::strides_and_codes ... ok\ntest kg::tests::table_entry_bias_predivided ... ok\ntest nnpu_format::tests::descriptors_and_header_roundtrip ... ok\ntest server::tests::metrics_snapshot_json_roundtrip ... ok\ntest server::tests::nonstream_tool_response_format ... ok\ntest server::tests::sse_chunks_and_tool_call_format ... ok\ntest server::tests::stop_sequence_channel_holds_back_partial_match ... ok\ntest spec::tests::greedy_accept_prefix ... ok\ntest spec::tests::matcher_respects_max_draft_and_available ... ok\ntest spec::tests::matcher_finds_longest_suffix_continuation ... ok\ntest spec::tests::matcher_incremental_matches_rebuild ... ok\ntest spec::tests::residual_sampling_distribution_sums_properly ... ok\ntest cpu_ops::tests::attention_step_and_chunk_equiv ... ok\ntest cpu_ops::tests::router_batch_matches_single ... ok\ntest state::tests::state_resize_preserves_prefix ... ok\ntest stream::tests::dynamic_blob_has_unpatched_weight_descs ... ok\ntest cpu_ops::tests::mamba_chunk_matches_steps ... ok\ntest stream::tests::resident_blob_builds_and_embeds_tables ... ok\ntest uapi::tests::abi_sizes ... ok\ntest uapi::tests::ioctl_encoding ... ok\ntest stream::tests::nemotron_engine_mixed_hetero_and_m16_plans_build ... ok\ntest stream::tests::plans_fit_128_variants ... ok\ntest stream::tests::plans_fit_cmx_for_nemotron_shapes ... ok\ntest cpu_ops::tests::packed_gqa_matches_small_direct ... ok\ntest state::tests::opencode_title_gen_never_evicts_pinned_long_context ... ok\ntest state::tests::prefix_cache_pins_largest_and_resumes_checkpoints ... ok\ntest state::tests::checkpoint_resume_restores_mamba_only_and_logits ... ok\n\ntest result: ok. 42 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.10s\n\n     Running unittests src/bin/nemotron_npu.rs (engine/target/release/build/nemotron-npu/abfd35dd634424cf/out/nemotron_npu-abfd35dd634424cf)\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\n     Running unittests src/bin/nemotron_server.rs (engine/target/release/build/nemotron-npu/913839037edad47e/out/nemotron_server-913839037edad47e)\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\n     Running unittests src/bin/npu_bench.rs (engine/target/release/build/nemotron-npu/eea9ded834d605e3/out/npu_bench-eea9ded834d605e3)\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\n     Running unittests src/bin/npu_top.rs (engine/target/release/build/nemotron-npu/24f5be563f7ce0b5/out/npu_top-24f5be563f7ce0b5)\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\n     Running unittests src/bin/repack_nemotron_npu.rs (engine/target/release/build/nemotron-npu/efdd6e53d82dbdfe/out/repack_nemotron_npu-efdd6e53d82dbdfe)\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\n     Running unittests src/bin/test_tok_chat.rs (engine/target/release/build/nemotron-npu/ec77ef4d4da5b789/out/test_tok_chat-ec77ef4d4da5b789)\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\n   Doc-tests nemotron_npu\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\n","outputTruncated":false,"git":{"patch":".auto/attempts/run-005.patch","attemptRef":"refs/autoresearch/attempts/5","sha":"a5ddda1","reverted":true,"error":""},"patch":".auto/attempts/run-005.patch","reason":"decode_tok_s 32.1178 did not beat best 32.4717 #2 (-1.09%)"},{"run":6,"commit":"684cd4b","metric":31.312599,"metricName":"decode_tok_s","metricUnit":"tok/s","direction":"higher","metrics":{"mamba_npu_us":10523.41275,"mamba_cpu_us":1322.112219,"moe_route_us":398.720125,"moe_npu_us":14190.135844,"moe_cpu_us":629.397938,"attn_npu_us":2434.412969,"attn_cpu_us":181.884969,"lm_head_us":2260.760938,"total_us":31750.674375,"decode_tok_s":31.312599,"prefill_tok_s":190.809146,"cos_sim":0.971183116,"top1_match":1.0,"peak_rss_mb":593.852,"swap_bytes":0.0},"status":"discard","description":"MoE depth2 wide chunks (up464/dn672) for I4 fused up/down","timestamp":1797799732636,"segment":0,"confidence":8.18,"asi":{"hypothesis":"Depth2 maximizes chunk width (minimal chunk count) at 1.25MB slots; test if latency beats depth4","rollback_reason":"decode_tok_s 31.3126 did not beat best 32.4717 #2 (-3.57%)","discard_reason":"decode_tok_s 31.3126 did not beat best 32.4717 #2 (-3.57%)","checks_exit":0},"timing":{"runSeconds":25.952,"checksSeconds":8.266,"spans":[{"name":"checks","startedAt":1797799724348,"endedAt":1797799732614,"source":"automatic"},{"name":"experiment","startedAt":1797799698397,"endedAt":1797799724348,"source":"automatic"}]},"logPath":".auto/attempts/run-006.log","outputTail":"   Compiling nemotron-npu v0.1.0 (./engine)\n    Finished `release` profile [optimized] target(s) in 10.17s\nTOKENIZER vocab=131072 merges=269443 added=1000\nMODEL loaded in 10.93s peak_rss_mb=558.9 rss_now_mb=442.8 swap_bytes=0\nSTAGE[decode] mamba_npu_us=10523.41 mamba_cpu_us=1322.11 moe_route_us=398.72 moe_npu_us=14190.14 moe_cpu_us=629.40 attn_npu_us=2434.41 attn_cpu_us=181.88 lm_head_us=2260.76 total_us=31750.67\nMETRIC mamba_npu_us=10523.412750\nMETRIC mamba_cpu_us=1322.112219\nMETRIC moe_route_us=398.720125\nMETRIC moe_npu_us=14190.135844\nMETRIC moe_cpu_us=629.397938\nMETRIC attn_npu_us=2434.412969\nMETRIC attn_cpu_us=181.884969\nMETRIC lm_head_us=2260.760938\nMETRIC total_us=31750.674375\nSTAGE[prefill] mamba_npu_us=233624.10 mamba_cpu_us=215324.28 moe_route_us=45763.48 moe_npu_us=663531.89 moe_cpu_us=55557.84 attn_npu_us=39298.96 attn_cpu_us=40058.27 lm_head_us=2127.46 total_us=1341601.82\nMETRIC decode_tok_s=31.312599\nMETRIC prefill_tok_s=190.809146\nMETRIC cos_sim=0.971183116\nMETRIC top1_match=1\nMETRIC peak_rss_mb=593.852\nMETRIC swap_bytes=0\nE2E PASS cos_sim=0.971183116 top1=6993 decode_tok_s=31.31 prefill_tok_s=190.81 peak_rss_mb=593.9 swap_bytes=0\n   Compiling nemotron-npu v0.1.0 (./engine)\n    Finished `release` profile [optimized] target(s) in 8.00s\n     Running unittests src/lib.rs (engine/target/release/build/nemotron-npu/cf59b22012b640bd/out/nemotron_npu-cf59b22012b640bd)\n\nrunning 42 tests\ntest cpu_ops::tests::h64_dot_invariance_and_roundtrip ... ok\ntest cpu_ops::tests::exp8_accuracy ... ok\ntest cpu_ops::tests::f16_roundtrip_and_norm ... ok\ntest cpu_ops::tests::sampler_greedy_and_topk ... ok\ntest dpu::tests::fp16_roundtrip ... ok\ntest dpu::tests::matmul_fields ... ok\ntest dpu::tests::struct_sizes_and_offsets ... ok\ntest elf_writer::tests::writer_emit_and_section_table ... ok\ntest fw::tests::fw_struct_sizes ... ok\ntest hud::tests::demo_snapshot_is_valid_for_snapshot_cli ... ok\ntest hud::tests::hud_snapshot_renders_all_sections ... ok\ntest kg::tests::nibble_order_and_roundtrip ... ok\ntest kg::tests::strides_and_codes ... ok\ntest kg::tests::table_entry_bias_predivided ... ok\ntest nnpu_format::tests::descriptors_and_header_roundtrip ... ok\ntest server::tests::metrics_snapshot_json_roundtrip ... ok\ntest server::tests::nonstream_tool_response_format ... ok\ntest server::tests::sse_chunks_and_tool_call_format ... ok\ntest server::tests::stop_sequence_channel_holds_back_partial_match ... ok\ntest spec::tests::greedy_accept_prefix ... ok\ntest cpu_ops::tests::moe_route_simple_and_combine ... ok\ntest cpu_ops::tests::mamba_step_smoke ... ok\ntest spec::tests::matcher_finds_longest_suffix_continuation ... ok\ntest spec::tests::matcher_incremental_matches_rebuild ... ok\ntest cpu_ops::tests::attention_tiled_prefill_matches_step ... ok\ntest spec::tests::matcher_respects_max_draft_and_available ... ok\ntest spec::tests::residual_sampling_distribution_sums_properly ... ok\ntest state::tests::state_resize_preserves_prefix ... ok\ntest stream::tests::dynamic_blob_has_unpatched_weight_descs ... ok\ntest cpu_ops::tests::attention_step_and_chunk_equiv ... ok\ntest cpu_ops::tests::router_batch_matches_single ... ok\ntest stream::tests::plans_fit_cmx_for_nemotron_shapes ... ok\ntest stream::tests::plans_fit_128_variants ... ok\ntest stream::tests::resident_blob_builds_and_embeds_tables ... ok\ntest uapi::tests::abi_sizes ... ok\ntest uapi::tests::ioctl_encoding ... ok\ntest stream::tests::nemotron_engine_mixed_hetero_and_m16_plans_build ... ok\ntest cpu_ops::tests::mamba_chunk_matches_steps ... ok\ntest cpu_ops::tests::packed_gqa_matches_small_direct ... ok\ntest state::tests::opencode_title_gen_never_evicts_pinned_long_context ... ok\ntest state::tests::prefix_cache_pins_largest_and_resumes_checkpoints ... ok\ntest state::tests::checkpoint_resume_restores_mamba_only_and_logits ... ok\n\ntest result: ok. 42 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.09s\n\n     Running unittests src/bin/nemotron_npu.rs (engine/target/release/build/nemotron-npu/abfd35dd634424cf/out/nemotron_npu-abfd35dd634424cf)\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\n     Running unittests src/bin/nemotron_server.rs (engine/target/release/build/nemotron-npu/913839037edad47e/out/nemotron_server-913839037edad47e)\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\n     Running unittests src/bin/npu_bench.rs (engine/target/release/build/nemotron-npu/eea9ded834d605e3/out/npu_bench-eea9ded834d605e3)\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\n     Running unittests src/bin/npu_top.rs (engine/target/release/build/nemotron-npu/24f5be563f7ce0b5/out/npu_top-24f5be563f7ce0b5)\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\n     Running unittests src/bin/repack_nemotron_npu.rs (engine/target/release/build/nemotron-npu/efdd6e53d82dbdfe/out/repack_nemotron_npu-efdd6e53d82dbdfe)\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\n     Running unittests src/bin/test_tok_chat.rs (engine/target/release/build/nemotron-npu/ec77ef4d4da5b789/out/test_tok_chat-ec77ef4d4da5b789)\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\n   Doc-tests nemotron_npu\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\n","outputTruncated":false,"git":{"patch":".auto/attempts/run-006.patch","attemptRef":"refs/autoresearch/attempts/6","sha":"f363770","reverted":true,"error":""},"patch":".auto/attempts/run-006.patch","reason":"decode_tok_s 31.3126 did not beat best 32.4717 #2 (-3.57%)"}],"generatedAt":"2026-12-20T20:48:52Z"};
+const cfg = DATA.config || {};
+const runs = DATA.runs || [];
+const objectives = cfg.objectives || [];
+const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const fmtNum = (v, unit) => {
+  if (v == null || !Number.isFinite(Number(v))) return "—";
+  const n = Number(v);
+  const s = Math.abs(n) >= 1000 ? n.toLocaleString(undefined,{maximumFractionDigits:1}) : (Math.abs(n) >= 1 ? n.toFixed(3).replace(/\.?0+$/,"") : n.toPrecision(4).replace(/\.?0+$/,""));
+  return unit ? s + " " + unit : s;
+};
+const primary = cfg.metricName || (objectives[0] && objectives[0].name) || "metric";
+const direction = cfg.direction || (objectives[0] && objectives[0].direction) || "lower";
+const unit = cfg.metricUnit || "";
+const valOf = (r, name) => {
+  const m = r.metrics || {};
+  if (m[name] != null) return Number(m[name]);
+  if (r.metricName === name) return Number(r.metric);
+  if (name === primary && r.metric != null) return Number(r.metric);
+  return null;
+};
+const kept = runs.filter(r => r.status === "keep");
+const baselineRun = kept[0] || null;
+const bestRun = (() => {
+  if (!kept.length) return null;
+  let best = kept[0], bv = valOf(best, primary);
+  for (const r of kept.slice(1)) {
+    const v = valOf(r, primary);
+    if (v == null || bv == null) continue;
+    if ((direction === "higher" && v > bv) || (direction === "lower" && v < bv)) { best = r; bv = v; }
+  }
+  return best;
+})();
+const improvementPct = (() => {
+  if (!baselineRun || !bestRun) return null;
+  const bv = valOf(baselineRun, primary), cv = valOf(bestRun, primary);
+  if (bv == null || cv == null || bv === 0) return null;
+  const raw = (cv - bv) / Math.abs(bv) * 100;
+  return direction === "higher" ? raw : -raw;
+})();
+
+document.getElementById("title").textContent = (cfg.name || "Autoresearch") + " — dashboard";
+document.getElementById("meta").textContent = `${runs.length} runs · optimize ${primary} (${direction} is better)${cfg.selectionStrategy && objectives.length >= 2 ? " · strategy: " + cfg.selectionStrategy : ""}`;
+document.getElementById("generated").textContent = "generated " + DATA.generatedAt;
+
+const counts = {keep:0, discard:0, crash:0, checks_failed:0};
+runs.forEach(r => counts[r.status] = (counts[r.status] || 0) + 1);
+const cards = [
+  ["Baseline", baselineRun ? fmtNum(valOf(baselineRun, primary), unit) : "—", baselineRun ? `run #${baselineRun.run} · ${baselineRun.commit || "no commit"}` : "awaiting first keep"],
+  ["Best", bestRun ? fmtNum(valOf(bestRun, primary), unit) : "—", bestRun ? `run #${bestRun.run} · ${bestRun.commit || "no commit"}` : "—"],
+  ["Improvement", improvementPct == null ? "—" : `${improvementPct >= 0 ? "+" : ""}${improvementPct.toFixed(2)}%`, improvementPct == null ? "vs baseline" : (improvementPct >= 0 ? "over baseline" : "below baseline")],
+  ["Runs", String(runs.length), `${counts.keep} kept · ${counts.discard} discarded`],
+  ["Failures", `${counts.checks_failed} / ${counts.crash}`, "checks_failed / crash"],
+  ["Constraints", String((cfg.constraints || []).length), (cfg.constraints || []).join(" · ") || "none"],
+];
+document.getElementById("cards").innerHTML = cards.map(([label, value, sub]) => `
+  <div class="card"><div class="card-label">${esc(label)}</div><div class="card-value">${esc(value)}</div><div class="card-sub">${esc(sub)}</div></div>`).join("");
+
+// --- Hillclimb chart ---
+const chartEl = document.getElementById("chart");
+document.getElementById("chartSub").textContent = `${esc(primary)} per attempt — solid step line shows best-of-keeps; dots show every attempt (${direction} is better).`;
+(function drawHillclimb() {
+  if (!runs.length) { chartEl.innerHTML = '<div class="empty">No runs yet. Run <span class="mono">auto_exp.py run --description "..."</span>.</div>'; return; }
+  const W = 960, H = 330, P = {l:64, r:24, t:18, b:36};
+  const pts = runs.map((r, i) => ({ r, i, v: valOf(r, primary) })).filter(p => p.v != null && Number.isFinite(p.v));
+  if (!pts.length) { chartEl.innerHTML = '<div class="empty">No numeric metric values logged yet.</div>'; return; }
+  const vals = pts.map(p => p.v);
+  let minV = Math.min(...vals), maxV = Math.max(...vals);
+  if (minV === maxV) { minV -= 1; maxV += 1; }
+  const pad = (maxV - minV) * 0.08;
+  minV -= pad; maxV += pad;
+  const x = (idx) => P.l + (runs.length <= 1 ? (W - P.l - P.r) / 2 : (idx / (runs.length - 1)) * (W - P.l - P.r));
+  const y = (v) => P.t + (1 - (v - minV) / (maxV - minV)) * (H - P.t - P.b);
+  let grid = "";
+  const ticks = 5;
+  for (let t = 0; t <= ticks; t++) {
+    const v = minV + (maxV - minV) * t / ticks;
+    const yy = y(v);
+    grid += `<line x1="${P.l}" y1="${yy}" x2="${W - P.r}" y2="${yy}" stroke="#21262d" stroke-width="1"/>`;
+    grid += `<text x="${P.l - 8}" y="${yy + 4}" text-anchor="end" fill="#8b949e" font-size="11">${esc(fmtNum(v, ""))}</text>`;
+  }
+  // step line of best kept so far
+  let bestSoFar = null;
+  const stepPoints = [];
+  runs.forEach((r, i) => {
+    if (r.status === "keep") {
+      const v = valOf(r, primary);
+      if (v == null || !Number.isFinite(v)) return;
+      if (bestSoFar == null || (direction === "higher" ? v > bestSoFar : v < bestSoFar)) bestSoFar = v;
+    }
+    if (bestSoFar != null) stepPoints.push([i, bestSoFar]);
+  });
+  let step = "";
+  if (stepPoints.length) {
+    let d = `M ${x(stepPoints[0][0])} ${y(stepPoints[0][1])}`;
+    let lastX = stepPoints[0][0], lastY = stepPoints[0][1];
+    for (let k = 1; k < stepPoints.length; k++) {
+      const [ix, v] = stepPoints[k];
+      d += ` H ${x(ix)} V ${y(v)}`;
+      lastX = ix; lastY = v;
+    }
+    d += ` H ${x(runs.length - 1)}`;
+    step = `<path d="${d}" fill="none" stroke="#3fb950" stroke-width="2" opacity="0.85"/>`;
+  }
+  const colorFor = (s) => s === "keep" ? "#3fb950" : s === "discard" ? "#8b949e" : s === "checks_failed" ? "#d29922" : "#f85149";
+  let dots = "";
+  pts.forEach(p => {
+    const r = p.r;
+    const cx = x(p.i), cy = y(p.v);
+    const fill = colorFor(r.status);
+    const tip = `#${r.run} ${r.status} · ${primary}=${p.v}${r.commit ? " · " + r.commit : ""}\n${r.description || ""}`;
+    dots += `<circle cx="${cx}" cy="${cy}" r="${r.status === "keep" ? 4.5 : 3.5}" fill="${fill}" stroke="#0d1117" stroke-width="1.5"><title>${esc(tip)}</title></circle>`;
+  });
+  const xLabels = runs.filter((_, i) => runs.length <= 12 || i % Math.ceil(runs.length / 12) === 0 || i === runs.length - 1)
+    .map(r => `<text x="${x(runs.indexOf(r))}" y="${H - 12}" text-anchor="middle" fill="#8b949e" font-size="11">#${esc(r.run)}</text>`).join("");
+  chartEl.innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="hillclimbing chart">${grid}
+    <line x1="${P.l}" y1="${H - P.b}" x2="${W - P.r}" y2="${H - P.b}" stroke="#30363d"/>
+    <line x1="${P.l}" y1="${P.t}" x2="${P.l}" y2="${H - P.b}" stroke="#30363d"/>
+    ${step}${dots}${xLabels}</svg>`;
+  document.getElementById("legend").innerHTML = `
+    <span><span class="dot" style="background:#3fb950"></span>keep</span>
+    <span><span class="dot" style="background:#8b949e"></span>discard</span>
+    <span><span class="dot" style="background:#d29922"></span>checks_failed</span>
+    <span><span class="dot" style="background:#f85149"></span>crash</span>
+    <span>— best-so-far step line</span>`;
+})();
+
+// --- Pareto scatter (2+ objectives) ---
+(function drawPareto() {
+  if (objectives.length < 2) return;
+  document.getElementById("paretoPanel").style.display = "block";
+  const objs = objectives.slice(0, 2);
+  const pts = runs.map(r => {
+    const a = valOf(r, objs[0].name), b = valOf(r, objs[1].name);
+    return (a != null && b != null && Number.isFinite(a) && Number.isFinite(b)) ? { r, a, b } : null;
+  }).filter(Boolean);
+  const panel = document.getElementById("paretoChart");
+  if (!pts.length) { panel.innerHTML = '<div class="empty">No runs with both objective values.</div>'; return; }
+  const keptPts = pts.filter(p => p.r.status === "keep");
+  const front = [];
+  const dom = (p, q) => {
+    const ga = objs[0].direction === "higher" ? p.a >= q.a : p.a <= q.a;
+    const gb = objs[1].direction === "higher" ? p.b >= q.b : p.b <= q.b;
+    const sa = objs[0].direction === "higher" ? p.a > q.a : p.a < q.a;
+    const sb = objs[1].direction === "higher" ? p.b > q.b : p.b < q.b;
+    return ga && gb && (sa || sb);
+  };
+  for (const p of keptPts) {
+    if (!front.some(f => dom(f, p))) {
+      for (let i = front.length - 1; i >= 0; i--) if (dom(p, front[i])) front.splice(i, 1);
+      front.push(p);
+    }
+  }
+  const fronts = new Set(front.map(p => p.r.run));
+  document.getElementById("paretoSub").textContent = `${objs[0].name} (${objs[0].direction} is better) vs ${objs[1].name} (${objs[1].direction} is better). Highlighted = frontier (${front.map(p => "#" + p.r.run).join(", ") || "none"}).`;
+  const W = 960, H = 340, P = {l:64, r:24, t:18, b:42};
+  const xs = pts.map(p => p.a), ys = pts.map(p => p.b);
+  let xmin = Math.min(...xs), xmax = Math.max(...xs), ymin = Math.min(...ys), ymax = Math.max(...ys);
+  if (xmin === xmax) { xmin -= 1; xmax += 1; }
+  if (ymin === ymax) { ymin -= 1; ymax += 1; }
+  const xp = (xmax - xmin) * 0.08, yp = (ymax - ymin) * 0.08;
+  xmin -= xp; xmax += xp; ymin -= yp; ymax += yp;
+  const sx = (v) => P.l + ((v - xmin) / (xmax - xmin)) * (W - P.l - P.r);
+  const sy = (v) => P.t + (1 - (v - ymin) / (ymax - ymin)) * (H - P.t - P.b);
+  let grid = "";
+  for (let t = 0; t <= 4; t++) {
+    const xv = xmin + (xmax - xmin) * t / 4, yv = ymin + (ymax - ymin) * t / 4;
+    grid += `<line x1="${sx(xv)}" y1="${P.t}" x2="${sx(xv)}" y2="${H - P.b}" stroke="#21262d"/>`;
+    grid += `<line x1="${P.l}" y1="${sy(yv)}" x2="${W - P.r}" y2="${sy(yv)}" stroke="#21262d"/>`;
+    grid += `<text x="${sx(xv)}" y="${H - 16}" text-anchor="middle" fill="#8b949e" font-size="11">${esc(fmtNum(xv, ""))}</text>`;
+    grid += `<text x="${P.l - 8}" y="${sy(yv) + 4}" text-anchor="end" fill="#8b949e" font-size="11">${esc(fmtNum(yv, ""))}</text>`;
+  }
+  let dots = "";
+  pts.sort((p, q) => p.r.run - q.r.run).forEach(p => {
+    const isF = fronts.has(p.r.run);
+    const fill = p.r.status === "keep" ? (isF ? "#58a6ff" : "#3fb950") : p.r.status === "checks_failed" ? "#d29922" : p.r.status === "crash" ? "#f85149" : "#6e7681";
+    const tip = `#${p.r.run} ${p.r.status}${isF ? " · frontier" : ""} · ${objs[0].name}=${p.a}, ${objs[1].name}=${p.b}\n${p.r.description || ""}`;
+    dots += `<circle cx="${sx(p.a)}" cy="${sy(p.b)}" r="${isF ? 6 : 4}" fill="${fill}" stroke="${isF ? "#fff" : "#0d1117"}" stroke-width="1.4"><title>${esc(tip)}</title></circle>`;
+  });
+  panel.innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="pareto scatter">${grid}
+    <line x1="${P.l}" y1="${H - P.b}" x2="${W - P.r}" y2="${H - P.b}" stroke="#30363d"/>
+    <line x1="${P.l}" y1="${P.t}" x2="${P.l}" y2="${H - P.b}" stroke="#30363d"/>
+    <text x="${W / 2}" y="${H - 2}" text-anchor="middle" fill="#8b949e" font-size="12">${esc(objs[0].name)}</text>
+    <text x="14" y="${H / 2}" text-anchor="middle" fill="#8b949e" font-size="12" transform="rotate(-90 14 ${H / 2})">${esc(objs[1].name)}</text>
+    ${dots}</svg>`;
+})();
+
+// --- Table ---
+document.getElementById("metricHead").textContent = primary + (unit ? " (" + unit + ")" : "");
+const metricCols = [...new Set(runs.flatMap(r => Object.keys(r.metrics || {})))].filter(k => k !== primary);
+function renderRows(q = "") {
+  const term = q.trim().toLowerCase();
+  const list = runs.filter(r => !term || JSON.stringify(r).toLowerCase().includes(term));
+  document.getElementById("runCount").textContent = `${list.length} shown`;
+  if (!list.length) {
+    document.getElementById("rows").innerHTML = `<tr><td colspan="7" class="empty">No matching runs.</td></tr>`;
+    return;
+  }
+  document.getElementById("rows").innerHTML = list.slice().reverse().map(r => {
+    const metricTxt = fmtNum(valOf(r, primary), unit);
+    const others = Object.entries(r.metrics || {}).filter(([k]) => k !== primary)
+      .map(([k, v]) => `<span class="muted">${esc(k)}=</span>${esc(fmtNum(v, ""))}`).join(" · ");
+    const timing = r.timing || {};
+    const tTxt = [timing.runSeconds != null ? "run " + Number(timing.runSeconds).toFixed(1) + "s" : "",
+                  timing.checksSeconds ? "checks " + Number(timing.checksSeconds).toFixed(1) + "s" : ""].filter(Boolean).join(" · ");
+    const patch = r.patch ? ` · <a href="${esc(r.patch)}" title="attempt patch">patch</a>` : "";
+    const reason = (r.asi && (r.asi.discard_reason || r.asi.rollback_reason)) ? `<div class="muted">${esc(r.asi.discard_reason || r.asi.rollback_reason)}</div>` : "";
+    return `<tr>
+      <td class="mono">#${esc(r.run)}</td>
+      <td><span class="pill ${esc(r.status)}">${esc(r.status)}</span></td>
+      <td class="mono">${esc(metricTxt)}</td>
+      <td class="mono">${others}</td>
+      <td class="mono">${esc(r.commit || "—")}</td>
+      <td class="mono muted">${esc(tTxt || "—")}</td>
+      <td class="desc">${esc(r.description || "")}${reason}${patch}</td>
+    </tr>`;
+  }).join("");
+}
+renderRows();
+document.getElementById("filter").addEventListener("input", e => renderRows(e.target.value));
+</script>
+</body>
+</html>

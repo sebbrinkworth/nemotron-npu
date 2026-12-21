@@ -1,0 +1,23 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  build-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: engine
+      - name: Build release binaries
+        run: cargo build --release --manifest-path engine/Cargo.toml
+      - name: Run library unit tests
+        run: cargo test --release --lib --manifest-path engine/Cargo.toml
+      - name: Compile gguf_ops helper
+        run: gcc -O3 -shared -fPIC tools/gguf_ops.c -lm -o /tmp/libgguf_ops.so

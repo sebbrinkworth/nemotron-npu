@@ -1,0 +1,90 @@
+{
+  "tokens": [
+    1,
+    1784,
+    8961,
+    1307,
+    5498,
+    1395
+  ],
+  "golden": {
+    "time_s": 4.076676607131958,
+    "top1": 6993,
+    "top5": [
+      6993,
+      1261,
+      1058,
+      1603,
+      2880
+    ],
+    "logit_norm": 1059.6705322265625
+  },
+  "variants": {
+    "A_MSE_FP16": {
+      "scheme": {
+        "name": "A_MSE_FP16",
+        "non_expert": "int8",
+        "experts": "int4_mse",
+        "shared": "int8",
+        "mamba_io": "int8",
+        "fp16_act": true
+      },
+      "time_s": 117.31649613380432,
+      "logit_cos_sim": 0.9741474902091504,
+      "hidden_cos_sim": [
+        0.938281108466189,
+        0.9178418040195573,
+        0.9740905122604607,
+        0.9863951032446188,
+        0.9543166531390891,
+        0.9574230350551838
+      ],
+      "hidden_cos_sim_min": 0.9178418040195573,
+      "top1": 6993,
+      "top5": [
+        6993,
+        1261,
+        1603,
+        1278,
+        8389
+      ],
+      "top1_match": true,
+      "top5_match": true,
+      "top5_set_overlap": 3,
+      "top1_in_golden_top5": true
+    },
+    "B_MSE_FP16": {
+      "scheme": {
+        "name": "B_MSE_FP16",
+        "non_expert": "int8",
+        "experts": "int4_mse",
+        "shared": "int4_mse",
+        "mamba_io": "int8",
+        "fp16_act": true
+      },
+      "time_s": 137.48543429374695,
+      "logit_cos_sim": 0.910907484252337,
+      "hidden_cos_sim": [
+        0.8873958426852158,
+        0.9330105947719625,
+        0.8454919970149933,
+        0.9548035067075646,
+        0.9143376316503478,
+        0.859535295001823
+      ],
+      "hidden_cos_sim_min": 0.8454919970149933,
+      "top1": 6993,
+      "top5": [
+        6993,
+        1278,
+        8389,
+        1261,
+        4418
+      ],
+      "top1_match": true,
+      "top5_match": true,
+      "top5_set_overlap": 2,
+      "top1_in_golden_top5": true
+    }
+  }
+}
